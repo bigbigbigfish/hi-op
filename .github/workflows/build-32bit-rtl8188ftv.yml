@@ -9,6 +9,7 @@ on:
         default: ''
   push:
     branches: [ master, main ]
+    tags: [ 'v*' ]
     paths:
       - 'package/kernel/rtl8188fu/**'
       - 'files/**'
