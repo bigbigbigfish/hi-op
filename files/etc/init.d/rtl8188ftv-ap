@@ -3,8 +3,26 @@ START=99
 STOP=10
 USE_PROCD=1
 
+load_modules() {
+	# Vendor kernel is 4.4.35_ecoo (Hi3798MV100/Hinas), while the OpenWrt
+	# build produces 4.14.275 modules: kmodloader looks in
+	# /lib/modules/$(uname -r)/, finds nothing, lsmod stays empty.
+	# Only load a rtl8188fu.ko built for the running 4.4 kernel; never
+	# insmod the 4.14 compat/cfg80211/usbcore modules (cfg80211 and
+	# usbcore are built into the vendor kernel).
+	local dir
+	for dir in "/lib/modules/$(uname -r)" /lib/modules/4.4*; do
+		[ -f "$dir/rtl8188fu.ko" ] || continue
+		insmod "$dir/rtl8188fu.ko" rtw_power_mgnt=0 rtw_ips_mode=0 rtw_enusbss=0
+		return $?
+	done
+	logger -t rtl8188ftv-ap "no 4.4 rtl8188fu.ko under /lib/modules"
+	return 1
+}
+
 start_service() {
 	local i=0
+	[ -d /sys/class/net/wlan0 ] || load_modules
 	while [ ! -d /sys/class/net/wlan0 ] && [ $i -lt 30 ]; do
 		sleep 1; i=$((i+1))
 	done
@@ -14,6 +32,12 @@ start_service() {
 	while [ ! -d /sys/class/net/br-lan ] && [ $i -lt 30 ]; do
 		sleep 1; i=$((i+1))
 	done
+	if [ ! -d /sys/class/net/br-lan ]; then
+		logger -t rtl8188ftv-ap "br-lan missing, creating it"
+		ip link add br-lan type bridge 2>/dev/null
+		ip addr add 192.168.1.1/24 dev br-lan 2>/dev/null
+	fi
+	ip link set br-lan up 2>/dev/null
 	ip link set wlan0 down 2>/dev/null
 	iw dev wlan0 set type __ap 2>/dev/null
 	procd_open_instance

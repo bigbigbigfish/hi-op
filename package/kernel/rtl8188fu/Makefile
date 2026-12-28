@@ -20,7 +20,7 @@ define KernelPackage/rtl8188fu
   TITLE:=Realtek RTL8188FU/FTV USB WiFi (vendor fullmac, AP)
   DEPENDS:=+kmod-cfg80211 +kmod-usb-core +@DRIVER_11N_SUPPORT
   FILES:=$(PKG_BUILD_DIR)/rtl8188fu.ko
-  AUTOLOAD:=$(call AutoProbe,rtl8188fu)
+  AUTOLOAD:=$(call AutoLoad,60,rtl8188fu,1)
   MODPARAMS:=rtw_power_mgnt=0 rtw_ips_mode=0 rtw_enusbss=0
 endef
 

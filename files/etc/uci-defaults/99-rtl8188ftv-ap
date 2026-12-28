@@ -10,6 +10,9 @@ set network.lan.netmask='255.255.255.0'
 set network.wan=interface
 set network.wan.ifname='eth0'
 set network.wan.proto='dhcp'
+set network.wan6=interface
+set network.wan6.ifname='eth0'
+set network.wan6.proto='dhcpv6'
 commit network
 set dhcp.lan=dhcp
 set dhcp.lan.interface='lan'
