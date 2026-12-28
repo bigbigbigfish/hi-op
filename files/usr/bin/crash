@@ -1,0 +1,3 @@
+#!/bin/sh
+export CRASHDIR=/etc/ShellCrash
+exec /bin/sh /etc/ShellCrash/menu.sh "$@"

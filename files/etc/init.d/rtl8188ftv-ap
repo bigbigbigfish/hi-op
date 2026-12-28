@@ -38,7 +38,9 @@ start_service() {
 		ip addr add 192.168.1.1/24 dev br-lan 2>/dev/null
 	fi
 	ip link set br-lan up 2>/dev/null
+	ifup lan 2>/dev/null
 	/etc/init.d/dnsmasq restart 2>/dev/null
+	/etc/init.d/odhcpd restart 2>/dev/null
 	ip link set wlan0 down 2>/dev/null
 	iw dev wlan0 set type __ap 2>/dev/null
 	procd_open_instance
