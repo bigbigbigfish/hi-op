@@ -1,0 +1,74 @@
+name: Build 32bit RTL8188FTV AP firmware
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ master, main ]
+    paths:
+      - 'package/kernel/rtl8188fu/**'
+      - 'files/**'
+      - 'demo-32bit.config'
+      - '.github/workflows/build-32bit-rtl8188ftv.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential asciidoc binutils bzip2 gawk gettext git libncurses5-dev libz-dev patch python3 python2.7 unzip zlib1g-dev subversion flex uglifyjs gcc-multilib g++-multilib p7zip p7zip-full msmtp libssl-dev texinfo libglib2.0-dev xmlto qemu-utils upx-ucl libelf-dev autoconf automake libtool autopoint device-tree-compiler antlr3 gperf wget curl swig rsync file
+      - name: Feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+      - name: Configure 32bit + RTL8188FTV AP
+        run: |
+          cp demo-32bit.config .config
+          cat >> .config <<'CFG'
+          CONFIG_PACKAGE_kmod-rtl8188fu=y
+          CONFIG_PACKAGE_rtl8188fu-firmware=y
+          CONFIG_PACKAGE_wpad-basic=y
+          CONFIG_PACKAGE_iw=y
+          CONFIG_PACKAGE_kmod-usb2=y
+          CONFIG_PACKAGE_kmod-usb-ehci=y
+          CONFIG_PACKAGE_kmod-usb-ohci=y
+          CONFIG_PACKAGE_kmod-usb-storage=y
+          CONFIG_PACKAGE_usbutils=y
+                    CONFIG_GDB=n
+          CONFIG_TOOLCHAINOPTS=y
+          # CONFIG_PACKAGE_trojan-plus is not set
+          # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Trojan_Plus is not set
+          # CONFIG_PACKAGE_v2ray-plugin is not set
+          # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_V2ray_Plugin is not set
+          # CONFIG_PACKAGE_xray-core is not set
+          # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray is not set
+          CFG
+          grep -v '^CONFIG_GDB=y' .config > .config.tmp && mv .config.tmp .config
+          grep -v '^CONFIG_PACKAGE_trojan-plus=y' .config > .config.tmp && mv .config.tmp .config
+          grep -v '^CONFIG_PACKAGE_luci-app-trojan-plus=y' .config > .config.tmp && mv .config.tmp .config
+          grep -v '^CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Trojan_Plus=y' .config > .config.tmp && mv .config.tmp .config
+          make defconfig
+          grep -E 'rtl8188fu|wpad-basic' .config
+      - name: Download
+        run: make download -j$(nproc) || make download -j1 V=s
+      - name: Build
+        run: make -j$(nproc) || make -j1 V=s
+      - name: Collect firmware
+        run: |
+          mkdir -p release
+          cp -v bin/targets/armvirt/32/openwrt-armvirt-32-root.ext4.gz release/ || true
+          cp -v bin/targets/armvirt/32/*.manifest release/ || true
+          ls -lh release/
+          sha256sum release/* > release/sha256sums.txt || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hi-op-32bit-rtl8188ftv-ap
+          path: release/
+      - name: Release on tag
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*

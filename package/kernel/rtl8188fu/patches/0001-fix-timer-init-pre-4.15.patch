@@ -1,0 +1,18 @@
+--- a/include/osdep_service_linux.h	2026-12-28 06:19:11.876941634 +0000
++++ b/include/osdep_service_linux.h	2026-12-28 06:19:11.915919871 +0000
+@@ -292,13 +292,12 @@
+ 
+ __inline static void _init_timer(_timer *ptimer,_nic_hdl nic_hdl,void *pfunc,void* cntx)
+ {
+-	//setup_timer(ptimer, pfunc,(u32)cntx);	
++#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 15, 0))
+ 	ptimer->function = pfunc;
+ 	ptimer->data = (unsigned long)cntx;
+-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 15, 0))
+ 	timer_setup(&ptimer->t, legacy_timer_emu_func, 0);
+ #else
+-	init_timer(ptimer);
++	setup_timer(ptimer, pfunc, (unsigned long)cntx);
+ #endif
+ }
+ 
