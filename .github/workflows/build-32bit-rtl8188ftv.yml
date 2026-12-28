@@ -2,6 +2,11 @@ name: Build 32bit RTL8188FTV AP firmware
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag (leave empty for auto date tag)'
+        required: false
+        default: ''
   push:
     branches: [ master, main ]
     paths:
@@ -9,6 +14,9 @@ on:
       - 'files/**'
       - 'demo-32bit.config'
       - '.github/workflows/build-32bit-rtl8188ftv.yml'
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -67,8 +75,26 @@ jobs:
         with:
           name: hi-op-32bit-rtl8188ftv-ap
           path: release/
-      - name: Release on tag
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Generate release tag
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        id: reltag
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.release_tag }}"
+            if [ -z "$TAG" ]; then TAG="v$(date +%Y.%m.%d-%H%M)-32bit-rtl8188ftv-ap"; fi
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Release tag: $TAG"
+      - name: Publish release
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.reltag.outputs.tag }}
+          name: hi-op 32bit RTL8188FTV AP ${{ steps.reltag.outputs.tag }}
+          body: |
+            Manual workflow_dispatch build (or tag build).
+            Firmware: openwrt-armvirt-32-root.ext4.gz
+            SSID HiOP-8188FTV (change password after flashing).
           files: release/*
