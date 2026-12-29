@@ -62,7 +62,7 @@ jobs:
           gzip -dc out/ubuntu-24.04-armhf-mv100-3gb.ext4.gz > /tmp/check.ext4
           test "$(stat -c%s /tmp/check.ext4)" = "3221225472"
           e2fsck -fn /tmp/check.ext4
-          echo "cat /etc/os-release" | debugfs /tmp/check.ext4 2>/dev/null | grep -E "NAME|VERSION_ID"
+          echo "cat /usr/lib/os-release" | debugfs /tmp/check.ext4 2>/dev/null | grep -E "NAME|VERSION_ID"
           echo "ls /lib/modules" | debugfs /tmp/check.ext4 2>/dev/null
 
       - name: Publish release
