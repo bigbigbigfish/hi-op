@@ -1,0 +1,86 @@
+name: Build Ubuntu 24.04 armhf Server rootfs (MV100)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (blank = ubuntu-24.04-YYYYMMDD-HHMM)"
+        required: false
+        default: ""
+  push:
+    tags:
+      - "ubuntu-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y debootstrap qemu-user-static e2fsprogs
+
+      - name: Fetch mainline kernel modules + wifi firmware
+        run: |
+          mkdir -p modules-src
+          curl -fsSL -o /tmp/mainline-rootfs.simg \
+            http://47.242.111.13:7890/MUSE/hi3798mv100-mainline-cloud-d711b7e-rootfs.simg
+          python3 mv100-ubuntu-24.04-server/simg_expand.py /tmp/mainline-rootfs.simg /tmp/mainline-rootfs.ext4
+          cd modules-src
+          echo "rdump /lib/modules ." | debugfs /tmp/mainline-rootfs.ext4 2>/dev/null || true
+          mkdir -p lib
+          mv modules lib/ 2>/dev/null || true
+          echo "rdump /lib/firmware ." | debugfs /tmp/mainline-rootfs.ext4 2>/dev/null || true
+          mv firmware lib/ 2>/dev/null || true
+          ls -R lib | head -40
+          test -d lib/modules/6.12.122
+          test -f lib/firmware/rtlwifi/rtl8188fufw.bin
+
+      - name: Build rootfs
+        env:
+          ROOT_PASSWORD: ${{ secrets.ROOT_PASSWORD }}
+          ROOT_PASSWORD_HASH: ${{ secrets.ROOT_PASSWORD_HASH }}
+        run: |
+          if [ -z "$ROOT_PASSWORD" ] && [ -z "$ROOT_PASSWORD_HASH" ]; then
+            echo "::error::Set repo secret ROOT_PASSWORD or ROOT_PASSWORD_HASH first"
+            exit 1
+          fi
+          sudo -E env MODULES_DIR="$PWD/modules-src" \
+            WORK_DIR="$PWD/work" OUT_DIR="$PWD/out" \
+            ROOT_PASSWORD="$ROOT_PASSWORD" ROOT_PASSWORD_HASH="$ROOT_PASSWORD_HASH" \
+            bash mv100-ubuntu-24.04-server/build-ubuntu-rootfs.sh
+          ls -lh out/
+
+      - name: Verify image
+        run: |
+          python3 mv100-ubuntu-24.04-server/make_simg.py --verify out/ubuntu-24.04-armhf-mv100-3gb.simg
+          gzip -dc out/ubuntu-24.04-armhf-mv100-3gb.ext4.gz > /tmp/check.ext4
+          test "$(stat -c%s /tmp/check.ext4)" = "3221225472"
+          e2fsck -fn /tmp/check.ext4
+          echo "cat /etc/os-release" | debugfs /tmp/check.ext4 2>/dev/null | grep -E "NAME|VERSION_ID"
+          echo "ls /lib/modules" | debugfs /tmp/check.ext4 2>/dev/null
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            if [ "${{ github.ref_type }}" = "tag" ]; then
+              TAG="${{ github.ref_name }}"
+            else
+              TAG="ubuntu-24.04-$(date +%Y%m%d-%H%M)"
+            fi
+          fi
+          gh release create "$TAG" \
+            out/ubuntu-24.04-armhf-mv100-3gb.simg \
+            out/ubuntu-24.04-armhf-mv100-3gb.ext4.gz \
+            out/sha256sums-ubuntu-24.04-armhf-mv100-3gb.txt \
+            --title "Ubuntu 24.04 armhf Server rootfs for Hi3798MV100 ($TAG)" \
+            --notes "Ubuntu 24.04 LTS armhf Server rootfs, 3GiB ext4, for mainline kernel 6.12.122 (p6 uImage + bootargs root=/dev/mmcblk0p9). Root password forced change on first login. Not board-verified unless stated otherwise." \
+            --target "${{ github.sha }}"
