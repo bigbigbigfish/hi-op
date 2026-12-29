@@ -29,5 +29,9 @@ set dhcp.lan.ra='server'
 set dhcp.lan.ra_management='1'
 set dhcp.lan.ra_default='1'
 commit dhcp
+set uhttpd.main.index_file='index.html'
+commit uhttpd
 UCI
+# Root keeps the image preset default password (known to owner);
+# change root and AP passwords on first boot.
 exit 0

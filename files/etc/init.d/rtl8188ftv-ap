@@ -20,6 +20,36 @@ load_modules() {
 	return 1
 }
 
+# LAN IPv6: netifd lan stays NO_DEVICE (empty-ifname bridge, br-lan made
+# by hand), so wan6 PD prefix is never assigned to br-lan by ip6assign.
+# Read the PD prefix from wan6 ubus status (retry while DHCPv6-PD is
+# still coming up), put <prefix>::1/64 on br-lan, restart dnsmasq so
+# its constructor RA advertises the prefix to AP clients.
+# Board-verified manual equivalent 2026-12-29; this scripted version
+# itself is not board-tested yet.
+setup_lan_ipv6() {
+	local i=0 prefix addr
+	while [ $i -lt 60 ]; do
+		prefix=$(ubus call network.interface.wan6 status 2>/dev/null | \
+			jsonfilter -e '@["ipv6-prefix"][0].address' 2>/dev/null)
+		[ -n "$prefix" ] && break
+		sleep 5; i=$((i+1))
+	done
+	[ -n "$prefix" ] || { logger -t rtl8188ftv-ap "wan6 PD prefix not ready, LAN IPv6 skipped"; return 1; }
+	# prefix is like 240e:3bc:296:a52::  ->  gateway 240e:3bc:296:a52::1
+	case "$prefix" in
+		*::) addr="${prefix}1" ;;
+		*:)  addr="${prefix}:1" ;;
+		*)   addr="${prefix}::1" ;;
+	esac
+	if ip -6 addr add "$addr/64" dev br-lan 2>/dev/null; then
+		logger -t rtl8188ftv-ap "br-lan IPv6 $addr/64 from wan6 PD $prefix"
+	else
+		logger -t rtl8188ftv-ap "br-lan IPv6 $addr/64 already present or failed"
+	fi
+	/etc/init.d/dnsmasq restart 2>/dev/null
+}
+
 start_service() {
 	local i=0
 	[ -d /sys/class/net/wlan0 ] || load_modules
@@ -41,6 +71,7 @@ start_service() {
 	ifup lan 2>/dev/null
 	/etc/init.d/dnsmasq restart 2>/dev/null
 	/etc/init.d/odhcpd restart 2>/dev/null
+	setup_lan_ipv6 &
 	ip link set wlan0 down 2>/dev/null
 	iw dev wlan0 set type __ap 2>/dev/null
 	procd_open_instance
