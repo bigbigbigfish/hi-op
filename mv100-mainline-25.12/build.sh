@@ -46,4 +46,20 @@ if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
 fi
 python3 ../make_simg.py "$1" "$OUT/hi3798mv100-mainline-rootfs.simg"
 python3 ../make_simg.py --verify "$OUT/hi3798mv100-mainline-rootfs.simg"
+# Guard: expanded size must be exactly the 6144MiB rootfs partition.
+# (A pad-to dd bug once inflated this to 24GiB while structure checks
+# still passed; fail the build instead of shipping a bad rootfs.)
+python3 - "$OUT/hi3798mv100-mainline-rootfs.simg" <<'PY'
+import struct, sys
+with open(sys.argv[1], "rb") as f:
+    hdr = f.read(28)
+magic, _maj, _min, _fh, _ch, blk_sz, total_blks, _chunks, _crc = \
+    struct.unpack("<IHHHHIIII", hdr)
+expanded = blk_sz * total_blks
+print(f"simg expanded size: {expanded} bytes")
+if expanded != 6144 * 1024 * 1024:
+    raise SystemExit(f"simg expanded size {expanded} != 6442450944 (6144MiB)")
+PY
+# sha256sums is generated before the simg exists; append its hash.
+(cd "$OUT" && sha256sum hi3798mv100-mainline-rootfs.simg >> sha256sums)
 ls -lh "$OUT"

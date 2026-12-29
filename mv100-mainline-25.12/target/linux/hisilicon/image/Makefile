@@ -14,7 +14,12 @@ define Device/Default
   KERNEL_SUFFIX := -uImage
   KERNEL_INSTALL := 1
   IMAGES := rootfs.img.gz
-  IMAGE/rootfs.img.gz := append-rootfs | pad-to $$(ROOTFS_PARTSIZE) | gzip
+  # No pad-to: make_ext4fs already sizes root.ext4 to ROOTFS_PARTSIZE
+  # (6144MiB). pad-to is `dd bs=$(ROOTFS_PARTSIZE) conv=sync`; with a
+  # 6GiB bs, dd reads in ~2GiB chunks (kernel read limit) and conv=sync
+  # pads every short read to a full 6GiB block, inflating the image to
+  # 24GiB with data blocks displaced after 2GiB.
+  IMAGE/rootfs.img.gz := append-rootfs | gzip
 endef
 
 define Device/hi3798mv100-bigfish
