@@ -1,13 +1,23 @@
 name: Build MV100 mainline OpenWrt 25.12
 on:
+  # Manual dispatch only works while this workflow file is also on the
+  # default branch (GitHub API returns 404 otherwise); tag pushes from
+  # this branch always work and are the primary release route.
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag (leave empty for auto date tag)'
+        required: false
+        default: ''
   push:
     branches: [mv100-mainline-25.12]
+    tags: ['mainline-v*']
 permissions:
   contents: write
 jobs:
   build:
     runs-on: ubuntu-22.04
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - name: Install deps
@@ -24,3 +34,56 @@ jobs:
         with:
           name: hi-op-mv100-mainline-25.12
           path: mv100-mainline-25.12/openwrt/bin/targets/hisilicon/*
+      - name: Collect release assets
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        run: |
+          OUT=mv100-mainline-25.12/openwrt/bin/targets/hisilicon/generic
+          mkdir -p release
+          cp -v "$OUT"/openwrt-hisilicon-generic-hi3798mv100-bigfish-uImage release/
+          cp -v "$OUT"/hi3798mv100-mainline-rootfs.simg release/
+          cp -v "$OUT"/bootargs-mainline.bin release/
+          cp -v "$OUT"/bootargs-mainline-tty0.bin release/
+          cp -v "$OUT"/openwrt-hisilicon-generic-hi3798mv100-bigfish.manifest release/
+          # Generated last, after the simg and bootargs are in place, so
+          # it covers every release asset.
+          (cd release && sha256sum * > sha256sums.txt)
+          ls -lh release/
+          cat release/sha256sums.txt
+      - name: Generate release tag
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        id: reltag
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.release_tag }}"
+            if [ -z "$TAG" ]; then TAG="mainline-v$(date +%Y.%m.%d-%H%M)"; fi
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Release tag: $TAG"
+      - name: Publish release
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.reltag.outputs.tag }}
+          name: hi-op MV100 mainline OpenWrt 25.12 ${{ steps.reltag.outputs.tag }}
+          body: |
+            Hi3798MV100 mainline set: OpenWrt 25.12.7 + kernel 6.12.122,
+            RTL8188FTV AP (HT40), DHCP, wan6, LuCI, ShellCrash, WAN SSH.
+
+            Flashing scope (back up p2/p6/p9 first and verify the backups):
+            - uImage -> p6 (kernel, 20M partition)
+            - hi3798mv100-mainline-rootfs.simg -> p9 (rootfs, expands to
+              6,442,450,944 B). Write it with the on-device simg writer;
+              do NOT write the simg directly with HiTool (sparse support
+              unverified, a raw write corrupts the filesystem).
+            - bootargs-mainline.bin -> p2 (bootargs). Use
+              bootargs-mainline-tty0.bin instead if you want the kernel
+              log on HDMI (console=tty0 plus serial).
+
+            HDMI is simple-framebuffer at fixed 1920x1080 (fastboot
+            scanout), no EDID/mode switching, no KMS display driver.
+
+            Not yet board-tested. Change the default root and AP
+            passwords after first boot.
+          files: release/*

@@ -62,4 +62,10 @@ if expanded != 6144 * 1024 * 1024:
 PY
 # sha256sums is generated before the simg exists; append its hash.
 (cd "$OUT" && sha256sum hi3798mv100-mainline-rootfs.simg >> sha256sums)
+# Bootargs env images (p2) ship with the set: the cloud artifact used to
+# lack them, so the kernel/rootfs could not be flashed as one set.
+# bootargs-mainline.bin: serial console only.
+# bootargs-mainline-tty0.bin: also console=tty0 (HDMI kernel log).
+cp -v ../bootargs/bootargs-mainline.bin ../bootargs/bootargs-mainline-tty0.bin "$OUT"/
+(cd "$OUT" && sha256sum bootargs-mainline.bin bootargs-mainline-tty0.bin >> sha256sums)
 ls -lh "$OUT"
